@@ -59,6 +59,9 @@ svg line.g{stroke:var(--line)}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 li.go{cursor:pointer}
 .tabs button{font-size:14px}
+.ref{margin-left:4px;width:40px;height:40px;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:20px;line-height:1;flex:none;color:var(--ink)}
+.ref.gira{animation:gira 0.8s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
 .empty{text-align:center;color:var(--mut);padding:30px 10px}
 </style>
 </head><body>
@@ -249,16 +252,23 @@ const haPrima=k=>{const gs=Object.keys(D).sort(),i=gs.indexOf(cur);return i>=0&&
 function disegna(){
   const corpo=!Object.keys(D).length?`<div class="empty">${stato||'Carico i dati…'}</div>`:vista==='giorno'?pagGiorno(cur):vista==='giorni'?pagGiorni():pagPeriodi(vista);
   const frecce=vista==='giorno';
-  $('#app').innerHTML=`<div class="top"><div class="brand">Svine Flow<small>${info?.aggiornato?'aggiornato '+esc(info.aggiornato.slice(8,10)+'/'+info.aggiornato.slice(5,7)+' '+info.aggiornato.slice(11)):''}</small></div>`+
+  $('#app').innerHTML=`<div class="top"><div class="brand">Svine Flow<small>${info?.aggiornato?'dati del '+esc(info.aggiornato.slice(8,10)+'/'+info.aggiornato.slice(5,7)+' '+info.aggiornato.slice(11)):''}</small><button class="ref" id="ref" aria-label="Aggiorna">↻</button></div>`+
     (cur?`<div class="nav">${frecce?`<button data-k="-1" aria-label="giorno prima" ${haPrima(-1)?'':'disabled'}>‹</button>`:''}<b style="flex:1">${titolo()}</b>${frecce?`<button data-k="1" aria-label="giorno dopo" ${haPrima(1)?'':'disabled'}>›</button>`:''}</div>`:'')+
     `</div><main>${corpo}${stato&&Object.keys(D).length?`<p class="note">${esc(stato)}</p>`:''}<p class="note">Solo numeri del locale, calcolati sul Mac dai video (niente foto, niente nomi, niente incassi). Gli stessi dei PDF.</p></main>`+
     `<nav class="tabs">${[['giorno','Giorno'],['giorni','Giorni'],['settimane','Settimane'],['mesi','Mesi']].map(([v,t])=>`<button data-v="${v}" ${vista===v?'aria-current="page"':''}>${t}</button>`).join('')}</nav>`;
   document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>sposta(+b.dataset.k));
+  $('#ref').onclick=aggiorna;
   document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{vista=b.dataset.v;salva();disegna();scrollTo(0,0)});
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{met=b.dataset.m;salva();disegna()});
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filtroG=+b.dataset.f;disegna()});
   document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{ordine=b.dataset.o;disegna()});
   document.querySelectorAll('li.go').forEach(li=>li.onclick=()=>{cur=li.dataset.g;vista='giorno';salva();disegna();scrollTo(0,0)});
+}
+// tasto ↻: riscarica la pagina (versione nuova dell'app, se c'è) e i dati
+async function aggiorna(){
+  const b=$('#ref');b.disabled=true;b.classList.add('gira');
+  try{await fetch(location.pathname,{cache:'reload'})}catch(e){}
+  location.reload();
 }
 function salva(){try{localStorage.setItem('svine-vista',vista);localStorage.setItem('svine-met',met)}catch(e){}}
 
