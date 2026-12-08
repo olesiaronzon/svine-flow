@@ -62,8 +62,8 @@ svg line.g{stroke:var(--line)}
 <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js"></script>
 <script>
 const FB_CONFIG={apiKey:"AIzaSyAc-x7aHgX-KIDGJZVBp2D94uIUiaWvkL0",authDomain:"orari-negozio-23020.firebaseapp.com",projectId:"orari-negozio-23020"};
-/* stessi PIN dei capi nell'app Orari negozio (solo impronte): tiene fuori i curiosi, non e' una vera protezione */
-const PINH={"vittorio":"1273283854036a4d8844008cea1a0b360fbf83f9d344893e24c5a6ac47f8f8db","marilj":"c2178acce250a50c5b52e87f87e33a91c792e1111248113832aa6be349060492"};
+/* PIN dell'app Svine Flow (solo l'impronta): tiene fuori i curiosi, non e' una vera protezione */
+const PINH={"svine":"2ccc689eb77281f7dd8e389ea5962ca2ce6057290a74852ac8e00a42ec655f19"};
 const GG=['lunedì','martedì','mercoledì','giovedì','venerdì','sabato','domenica'];
 const G3=['lun','mar','mer','gio','ven','sab','dom'];
 const MM=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
@@ -259,12 +259,12 @@ async function carica(){
 /* ---------- PIN ---------- */
 async function impronta(id,pin){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('orari:'+id+':'+pin));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function chiediPin(){
-  $('#app').innerHTML=`<div class="pin"><div class="brand" style="justify-content:center;font-size:24px">Svine Flow</div><p class="note">Lo stesso PIN dei capi nell'app Orari negozio</p><input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="PIN"><button class="big" id="entra">Entra</button><p class="note" id="err" role="alert"></p></div>`;
-  const prova=async()=>{const v=$('#pin').value.trim();for(const id in PINH)if(await impronta(id,v)===PINH[id]){try{localStorage.setItem('svine-ok','1')}catch(e){}return avvia()}$('#err').textContent='PIN non giusto';$('#pin').value='';$('#pin').focus()};
+  $('#app').innerHTML=`<div class="pin"><div class="brand" style="justify-content:center;font-size:24px">Svine Flow</div><p class="note">Inserisci il PIN</p><input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="PIN"><button class="big" id="entra">Entra</button><p class="note" id="err" role="alert"></p></div>`;
+  const prova=async()=>{const v=$('#pin').value.trim();for(const id in PINH)if(await impronta(id,v)===PINH[id]){try{localStorage.setItem('svine-pin2','1')}catch(e){}return avvia()}$('#err').textContent='PIN non giusto';$('#pin').value='';$('#pin').focus()};
   $('#entra').onclick=prova;$('#pin').oninput=e=>{if(e.target.value.length===4)prova()};$('#pin').focus();
 }
 function avvia(){try{vista=localStorage.getItem('svine-vista')||'giorno'}catch(e){}disegna();carica()}
-let ok=false;try{ok=localStorage.getItem('svine-ok')==='1'}catch(e){}
+let ok=false;try{ok=localStorage.getItem('svine-pin2')==='1'}catch(e){}
 ok||new URLSearchParams(location.search).get('dati')?avvia():chiediPin();
 </script>
 </body></html>
