@@ -54,6 +54,11 @@ svg line.g{stroke:var(--line)}
 .pin{max-width:340px;margin:12vh auto 0;padding:0 20px;text-align:center}
 .pin input{width:100%;font-size:28px;letter-spacing:12px;text-align:center;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
 .big{display:block;width:100%;min-height:52px;border-radius:12px;font-weight:800;font-size:17px;background:var(--ink);color:var(--bg);margin:10px 0}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px;white-space:nowrap;min-height:36px;flex:none}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+li.go{cursor:pointer}
+.tabs button{font-size:14px}
 .empty{text-align:center;color:var(--mut);padding:30px 10px}
 </style>
 </head><body>
@@ -97,20 +102,21 @@ const giorniTra=(da,a)=>Object.keys(D).filter(g=>g>=da&&g<=a).sort();
 const confrontabile=(n,nPrima)=>nPrima>=Math.max(3,Math.ceil(n/2));
 
 /* ---------- grafici (SVG semplici) ---------- */
-function barre({lab,serie,fantasma=null,valori=true,h=150,fmtV=v=>nf(v)}){
+function barre({lab,serie,fantasma=null,valori=true,h=150,fmtV=v=>nf(v),ogni=1,media=null}){
   const W=340,top=14,bot=18,n=lab.length;if(!n)return'';
   const tot=lab.map((_,i)=>sum(serie.map(s=>s.v[i])));
-  const max=Math.max(1,...tot,...(fantasma||[]).map(v=>v||0));
+  const max=Math.max(1e-9,...tot,...(fantasma||[]).map(v=>v||0),media||0);
   const bw=W/n,y=v=>top+(h-top-bot)*(1-v/max);
   let o=`<svg viewBox="0 0 ${W} ${h}" role="img">`;
   [0.5,1].forEach(f=>o+=`<line class="g" x1="0" x2="${W}" y1="${y(max*f)}" y2="${y(max*f)}"/>`);
   lab.forEach((l,i)=>{
     let base=0;const x=i*bw+bw*0.14,w=bw*0.72;
-    serie.forEach(s=>{const v=s.v[i]||0;if(v>0)o+=`<rect x="${x}" y="${y(base+v)}" width="${w}" height="${y(base)-y(base+v)}" rx="2" fill="${s.c}"/>`;base+=v});
+    serie.forEach(s=>{const v=s.v[i]||0;if(v>0)o+=`<rect x="${x}" y="${y(base+v)}" width="${w}" height="${y(base)-y(base+v)}" rx="2" fill="${typeof s.c==='function'?s.c(i):s.c}"/>`;base+=v});
     if(fantasma&&fantasma[i]!=null)o+=`<circle cx="${x+w/2}" cy="${y(fantasma[i])}" r="3" fill="none" stroke="var(--mut)" stroke-width="1.6"/>`;
     if(valori&&tot[i])o+=`<text class="v" x="${x+w/2}" y="${y(tot[i])-3}" text-anchor="middle">${fmtV(tot[i])}</text>`;
-    o+=`<text x="${x+w/2}" y="${h-4}" text-anchor="middle">${esc(l)}</text>`;
+    if(i%ogni===0)o+=`<text x="${x+w/2}" y="${h-4}" text-anchor="middle">${esc(l)}</text>`;
   });
+  if(media!=null)o+=`<line x1="0" x2="${W}" y1="${y(media)}" y2="${y(media)}" stroke="var(--ink)" stroke-width="1" stroke-dasharray="4 3" opacity=".7"/>`;
   return o+'</svg>';
 }
 const legenda=v=>`<div class="leg">${v.map(([t,c])=>c?`<span style="--c:${c}">${t}</span>`:`<span class="dotl">${t}</span>`).join('')}</div>`;
@@ -150,91 +156,111 @@ function pagGiorno(g){
   return o;
 }
 
-/* ---------- periodi (settimana e mese) ---------- */
-function statPeriodo(gs){
-  const rs=gs.map(g=>D[g]);
-  const ore={};
-  // giorno medio: per ogni ora la somma diviso TUTTI i giorni (un'ora aperta solo la domenica di fiera resta piccola)
-  rs.forEach(r=>Object.entries(r.ore).forEach(([h,v])=>{ore[h]=(ore[h]||0)+sum(v)}));
-  const att={};
-  rs.forEach(r=>Object.entries(r.attese||{}).forEach(([k,v])=>(att[k]=att[k]||[]).push(v)));
-  return{n:rs.length,tot:sum(rs.map(r=>r.clienti)),media:avg(rs.map(r=>r.clienti)),bar:sum(rs.map(r=>r.bar)),neg:sum(rs.map(r=>r.negozio)),
-    perm:avg(rs.map(r=>r.perm_bar)),cassa:avg(rs.map(r=>r.cassa_s)),
-    ore:Object.fromEntries(Object.entries(ore).map(([h,v])=>[h,v/rs.length])),att:Object.fromEntries(Object.entries(att).map(([k,v])=>[k,avg(v)])),
-    top:gs.length?gs.reduce((a,b)=>D[b].clienti>D[a].clienti?b:a):null};
+/* ---------- confronti tra giorni, settimane e mesi ---------- */
+// cosa si confronta: le schede Giorni, Settimane e Mesi hanno gli stessi pulsanti
+const METRICHE=[
+  {k:'clienti',t:'Clienti',f:r=>r.clienti,fmt:v=>nf(v)},
+  {k:'bar',t:'Bar',f:r=>r.bar,fmt:v=>nf(v)},
+  {k:'negozio',t:'Negozio',f:r=>r.negozio,fmt:v=>nf(v)},
+  {k:'perm',t:'Tempo nel locale',f:r=>r.perm_bar,fmt:v=>nf(v,1)+' min',neutro:true},
+  {k:'cassa',t:'In cassa',f:r=>r.cassa_s,fmt:v=>tempo(v),lento:true},
+  {k:'banco',t:'Attesa banco',f:r=>r.attese?.['Banco bar'],fmt:v=>tempo(v),lento:true},
+];
+const CONTEGGI=['clienti','bar','negozio']; // per settimane e mesi: media al giorno
+let met='clienti',filtroG=-1,ordine='data';
+const M=()=>METRICHE.find(m=>m.k===met)||METRICHE[0];
+const chip=(attr,val,testo,on)=>`<button class="chip" ${attr}="${val}" aria-pressed="${on}">${testo}</button>`;
+const sceltaMetrica=()=>`<div class="chips">${METRICHE.map(m=>chip('data-m',m.k,m.t,m.k===met)).join('')}</div>`;
+const opz=m=>({lento:m.lento,neutro:m.neutro});
+const coloreUltimo=n=>i=>i===n-1?'var(--bar)':'color-mix(in srgb,var(--bar) 55%,var(--card))';
+const ogni=n=>n<=14?1:n<=31?2:Math.ceil(n/15);
+const g3=g=>`${G3[dow(g)]} ${parse(g).getDate()} ${MM[parse(g).getMonth()].slice(0,3)}`;
+
+// raggruppa i giorni con dati in settimane (da lunedì) o mesi
+function periodi(tipo){
+  const gr={};
+  for(const g of Object.keys(D).sort()){
+    const k=tipo==='settimane'?monday(g):g.slice(0,7);
+    (gr[k]=gr[k]||[]).push(g);
+  }
+  return Object.entries(gr).map(([k,gs])=>{
+    let nome,corto;
+    if(tipo==='settimane'){const a=parse(k),b=parse(addD(k,6));nome=`${a.getDate()}${a.getMonth()!==b.getMonth()?' '+MM[a.getMonth()].slice(0,3):''} – ${b.getDate()} ${MM[b.getMonth()].slice(0,3)}`;corto=`${a.getDate()}/${a.getMonth()+1}`}
+    else{const d=parse(k+'-01');nome=`${MM[d.getMonth()]} ${d.getFullYear()}`;corto=MM[d.getMonth()].slice(0,3)}
+    const pieno=tipo==='settimane'?gs.length>=5:gs.length>=15;
+    return{k,nome,corto,gs,pieno,tot:sum(gs.map(g=>D[g].clienti))};
+  });
 }
-function blocchiPeriodo(s,sp,nomeP,ok){
-  let o=`<div class="tiles">`;
-  o+=tile('Clienti entrati',nf(s.tot),`${s.n} giorni con dati`+(ok&&sp.n===s.n?'<br>'+delta(s.tot,sp.tot,{testo:nomeP}):''),true);
-  o+=tile('Media al giorno',nf(s.media),ok?delta(s.media,sp.media,{testo:nomeP}):'confronto non possibile: pochi giorni prima');
-  o+=tile('Giorno più pieno',s.top?`${G3[dow(s.top)]} ${parse(s.top).getDate()}`:'—',s.top?nf(D[s.top].clienti)+' clienti':'');
-  o+=tile('Tempo nel locale',s.perm!=null?nf(s.perm,1)+' min':'—','media bar'+(ok&&sp.perm?' · '+delta(s.perm,sp.perm,{neutro:true}):''));
-  o+=tile('In cassa',s.cassa!=null?tempo(s.cassa):'—','per cliente'+(ok&&sp.cassa?' · '+delta(s.cassa,sp.cassa,{lento:true}):''));
-  o+=`</div>`;
-  const ore=Object.keys(s.ore).map(Number).sort((a,b)=>a-b).filter(h=>s.ore[h]>=0.5);
-  if(ore.length)o+=`<div class="card"><h2>Giorno medio, ora per ora</h2>${legenda([['questo periodo','var(--bar)'],...(ok?[[nomeP.replace('vs ',''),null]]:[])])}`+
-    barre({lab:ore,serie:[{v:ore.map(h=>s.ore[h]),c:'var(--bar)'}],fantasma:ok?ore.map(h=>sp.ore[h]??0):null})+`<p class="note">Clienti entrati in media per ora, sui giorni con dati.</p></div>`;
-  const att=Object.entries(s.att);
-  if(att.length)o+=`<div class="card"><h2>Attese medie per persona</h2><ul class="rows">${att.map(([k,v])=>`<li><span>${esc(k)}</span><b>${tempo(v)}</b><span class="note" style="min-width:92px;text-align:right">${ok&&sp.att[k]!=null?delta(v,sp.att[k],{lento:true}):''}</span></li>`).join('')}</ul></div>`;
-  return o;
+// valore del periodo: per i conteggi la media al giorno (così settimane e mesi con meno giorni si confrontano)
+const valP=(p,m)=>avg(p.gs.map(g=>m.f(D[g])));
+
+function pagPeriodi(tipo){
+  const ps=periodi(tipo),m=M();
+  if(!ps.length)return`<div class="empty">Ancora nessun dato</div>`;
+  const v=ps.map(p=>valP(p,m)),conta=CONTEGGI.includes(m.k);
+  const nome=tipo==='settimane'?'settimana':'mese';
+  const conta1=ps.some(p=>p.pieno); // il più alto tra i periodi con abbastanza giorni, se ce ne sono
+  const best=ps.reduce((a,p,i)=>v[i]!=null&&(p.pieno||!conta1)&&(a<0||v[i]>v[a])?i:a,-1);
+  let o=sceltaMetrica();
+  o+=`<div class="card"><h2>${esc(m.t)}${conta?' al giorno (media)':''}, ${nome} per ${nome}</h2>`+
+    barre({lab:ps.map(p=>p.corto+(p.pieno?'':'*')),serie:[{v:v.map(x=>x??0),c:coloreUltimo(ps.length)}],fmtV:m.fmt,valori:ps.length<=16,ogni:ogni(ps.length)})+
+    `<p class="note">${conta?'Media al giorno sui giorni con dati, così si confrontano anche periodi con meno giorni. ':''}* ${tipo==='settimane'?'meno di 5':'meno di 15'} giorni con dati: confronto meno sicuro.${best>=0?` Il più alto: <b>${esc(ps[best].nome)}</b>.`:''}</p></div>`;
+  o+=`<div class="card"><h2>${tipo==='settimane'?'Tutte le settimane':'Tutti i mesi'}</h2><ul class="rows">`;
+  for(let i=ps.length-1;i>=0;i--){
+    const p=ps[i],prec=i>0?v[i-1]:null;
+    const top=p.gs.reduce((a,b)=>D[b].clienti>D[a].clienti?b:a);
+    o+=`<li><span>${esc(p.nome)}${p.pieno?'':' <span class="note">*</span>'}<br><span class="note">${p.gs.length} ${p.gs.length===1?'giorno':'giorni'} · ${nf(p.tot)} clienti · più pieno ${esc(g3(top))}</span></span>`+
+       `<span style="text-align:right"><b>${v[i]!=null?m.fmt(v[i]):'—'}</b><br><span class="note">${prec!=null&&v[i]!=null?delta(v[i],prec,{...opz(m),testo:'vs prima'}):''}</span></span></li>`;
+  }
+  return o+`</ul></div>`;
 }
-function pagSettimana(g){
-  const lu=monday(g),gs=giorniTra(lu,addD(lu,6)),gp=giorniTra(addD(lu,-7),addD(lu,-1));
-  if(!gs.length)return`<div class="empty">Nessun dato in questa settimana</div>`;
-  const s=statPeriodo(gs),sp=statPeriodo(gp),ok=confrontabile(s.n,sp.n);
-  let o=blocchiPeriodo(s,sp,'vs sett. prima',ok);
-  const lab=[0,1,2,3,4,5,6].map(i=>addD(lu,i));
-  o+=`<div class="card"><h2>Giorno per giorno</h2>${legenda([['Bar','var(--bar)'],['Negozio','var(--neg)'],['sett. prima',null]])}`+
-    barre({lab:lab.map(x=>G3[dow(x)]),serie:[{v:lab.map(x=>D[x]?.bar||0),c:'var(--bar)'},{v:lab.map(x=>D[x]?.negozio||0),c:'var(--neg)'}],fantasma:lab.map(x=>D[addD(x,-7)]?.clienti??null)})+
-    `<p class="note">Tocca le frecce in alto per cambiare settimana.</p></div>`;
-  return o;
-}
-function pagMese(g){
-  const d=parse(g),m0=ymd(new Date(d.getFullYear(),d.getMonth(),1)),m1=ymd(new Date(d.getFullYear(),d.getMonth()+1,0));
-  const p0=ymd(new Date(d.getFullYear(),d.getMonth()-1,1)),p1=ymd(new Date(d.getFullYear(),d.getMonth(),0));
-  const gs=giorniTra(m0,m1),gp=giorniTra(p0,p1);
-  if(!gs.length)return`<div class="empty">Nessun dato in questo mese</div>`;
-  const s=statPeriodo(gs),sp=statPeriodo(gp),ok=confrontabile(s.n,sp.n);
-  let o=blocchiPeriodo(s,sp,'vs '+MM[parse(p0).getMonth()],ok);
-  o+=`<div class="card"><h2>Giorno per giorno</h2>${legenda([['Bar','var(--bar)'],['Negozio','var(--neg)']])}`+
-    barre({lab:gs.map(x=>parse(x).getDate()),serie:[{v:gs.map(x=>D[x].bar),c:'var(--bar)'},{v:gs.map(x=>D[x].negozio),c:'var(--neg)'}],valori:gs.length<=14})+`<p class="note">Solo i giorni con dati.</p></div>`;
-  // giorno della settimana: media in questo mese e nel mese prima
-  const perG=(lista)=>[0,1,2,3,4,5,6].map(i=>avg(lista.filter(x=>dow(x)===i).map(x=>D[x].clienti)));
-  const a=perG(gs),b=perG(gp),idx=[0,1,2,3,4,5,6].filter(i=>a[i]!=null);
-  o+=`<div class="card"><h2>Per giorno della settimana</h2>${legenda([['media del mese','var(--bar)'],...(ok?[[MM[parse(p0).getMonth()],null]]:[])])}`+
-    barre({lab:idx.map(i=>G3[i]),serie:[{v:idx.map(i=>a[i]),c:'var(--bar)'}],fantasma:ok?idx.map(i=>b[i]):null})+`</div>`;
+
+function pagGiorni(){
+  const m=M();
+  let gs=Object.keys(D).sort().filter(g=>filtroG<0||dow(g)===filtroG);
+  let o=sceltaMetrica()+`<div class="chips">${chip('data-f',-1,'Tutti',filtroG<0)}${G3.map((t,i)=>chip('data-f',i,t,filtroG===i)).join('')}</div>`;
+  const conV=gs.filter(g=>m.f(D[g])!=null);
+  if(!conV.length)return o+`<div class="empty">Nessun giorno con questo dato</div>`;
+  const vals=conV.map(g=>m.f(D[g])),media=avg(vals);
+  const iMax=vals.indexOf(Math.max(...vals)),iMin=vals.indexOf(Math.min(...vals));
+  o+=`<div class="tiles">${tile('Media',m.fmt(media),`${conV.length} ${conV.length===1?'giorno':'giorni'}${filtroG>=0?' di '+GG[filtroG]:''}`)}${tile(m.lento?'Il più lungo':'Il più alto',m.fmt(vals[iMax]),esc(g3(conV[iMax])))}${tile(m.lento?'Il più corto':'Il più basso',m.fmt(vals[iMin]),esc(g3(conV[iMin])))}</div>`;
+  o+=`<div class="card"><h2>${esc(m.t)}, giorno per giorno</h2>`+
+    barre({lab:conV.map(g=>filtroG>=0||conV.length<=14?parse(g).getDate()+'/'+(parse(g).getMonth()+1):parse(g).getDate()),serie:[{v:vals,c:i=>dow(conV[i])>=5?'var(--neg)':'var(--bar)'}],fmtV:m.fmt,valori:conV.length<=14,ogni:ogni(conV.length),media})+
+    `${filtroG<0?legenda([['lun–ven','var(--bar)'],['sab e dom','var(--neg)']]):''}<p class="note">La riga tratteggiata è la media.</p></div>`;
+  const lista=[...conV].sort(ordine==='data'?(a,b)=>b.localeCompare(a):(a,b)=>m.f(D[b])-m.f(D[a]));
+  o+=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h2>Tutti i giorni</h2><div class="chips" style="margin:0">${chip('data-o','data','Più recenti',ordine==='data')}${chip('data-o','valore',m.lento?'Più lunghi':'Più alti',ordine==='valore')}</div></div><ul class="rows">`+
+    lista.map(g=>{const r=D[g],x=m.f(r);return`<li class="go" data-g="${g}"><span>${esc(g3(g))}<br><span class="note">bar ${nf(r.bar)} · negozio ${nf(r.negozio)}${r.picco!=null?` · punta ${r.picco}–${+r.picco+1}`:''}</span></span><span style="text-align:right"><b>${m.fmt(x)}</b><br><span class="note">${delta(x,media,{...opz(m),testo:'sulla media'})}</span></span></li>`}).join('')+
+    `</ul><p class="note">Tocca un giorno per aprirlo.</p></div>`;
   return o;
 }
 
 /* ---------- navigazione ---------- */
 function titolo(){
   if(vista==='giorno'){const d=parse(cur);return`${GG[dow(cur)]} ${d.getDate()} ${MM[d.getMonth()]}<small>${d.getFullYear()}</small>`}
-  if(vista==='settimana'){const lu=monday(cur),a=parse(lu),b=parse(addD(lu,6));return`${a.getDate()}${a.getMonth()!==b.getMonth()?' '+MM[a.getMonth()].slice(0,3):''} – ${b.getDate()} ${MM[b.getMonth()].slice(0,3)}<small>settimana</small>`}
-  const d=parse(cur);return`${MM[d.getMonth()]}<small>${d.getFullYear()}</small>`;
+  const n=Object.keys(D).length;
+  return`${{giorni:'Tutti i giorni',settimane:'Settimane a confronto',mesi:'Mesi a confronto'}[vista]}<small>${n} giorni con dati</small>`;
 }
 function sposta(k){
-  const gs=Object.keys(D).sort();
-  if(vista==='giorno'){const i=gs.indexOf(cur);const j=i<0?gs.findIndex(x=>x>cur)-(k<0?1:0):i+k;if(gs[j])cur=gs[j]}
-  else if(vista==='settimana'){const n=addD(monday(cur),7*k);const g=giorniTra(n,addD(n,6));if(g.length)cur=g[g.length-1]}
-  else{const d=parse(cur);const m0=ymd(new Date(d.getFullYear(),d.getMonth()+k,1)),m1=ymd(new Date(d.getFullYear(),d.getMonth()+k+1,0));const g=giorniTra(m0,m1);if(g.length)cur=g[g.length-1]}
+  const gs=Object.keys(D).sort(),i=gs.indexOf(cur);
+  if(gs[i+k])cur=gs[i+k];
   disegna();
 }
-function haPrima(k){
-  const gs=Object.keys(D).sort();if(!gs.length)return false;
-  if(vista==='giorno')return k<0?gs[0]<cur:gs[gs.length-1]>cur;
-  if(vista==='settimana'){const lu=monday(cur);return k<0?gs[0]<lu:gs[gs.length-1]>addD(lu,6)}
-  const d=parse(cur),m0=ymd(new Date(d.getFullYear(),d.getMonth(),1)),m1=ymd(new Date(d.getFullYear(),d.getMonth()+1,0));
-  return k<0?gs[0]<m0:gs[gs.length-1]>m1;
-}
+const haPrima=k=>{const gs=Object.keys(D).sort(),i=gs.indexOf(cur);return i>=0&&!!gs[i+k]};
 function disegna(){
-  const corpo=!Object.keys(D).length?`<div class="empty">${stato||'Carico i dati…'}</div>`:vista==='giorno'?pagGiorno(cur):vista==='settimana'?pagSettimana(cur):pagMese(cur);
+  const corpo=!Object.keys(D).length?`<div class="empty">${stato||'Carico i dati…'}</div>`:vista==='giorno'?pagGiorno(cur):vista==='giorni'?pagGiorni():pagPeriodi(vista);
+  const frecce=vista==='giorno';
   $('#app').innerHTML=`<div class="top"><div class="brand">Svine Flow<small>${info?.aggiornato?'aggiornato '+esc(info.aggiornato.slice(8,10)+'/'+info.aggiornato.slice(5,7)+' '+info.aggiornato.slice(11)):''}</small></div>`+
-    (cur?`<div class="nav"><button data-k="-1" aria-label="prima" ${haPrima(-1)?'':'disabled'}>‹</button><b>${titolo()}</b><button data-k="1" aria-label="dopo" ${haPrima(1)?'':'disabled'}>›</button></div>`:'')+
+    (cur?`<div class="nav">${frecce?`<button data-k="-1" aria-label="giorno prima" ${haPrima(-1)?'':'disabled'}>‹</button>`:''}<b style="flex:1">${titolo()}</b>${frecce?`<button data-k="1" aria-label="giorno dopo" ${haPrima(1)?'':'disabled'}>›</button>`:''}</div>`:'')+
     `</div><main>${corpo}${stato&&Object.keys(D).length?`<p class="note">${esc(stato)}</p>`:''}<p class="note">Solo numeri del locale, calcolati sul Mac dai video (niente foto, niente nomi, niente incassi). Gli stessi dei PDF.</p></main>`+
-    `<nav class="tabs">${[['giorno','Giorno'],['settimana','Settimana'],['mese','Mese']].map(([v,t])=>`<button data-v="${v}" ${vista===v?'aria-current="page"':''}>${t}</button>`).join('')}</nav>`;
+    `<nav class="tabs">${[['giorno','Giorno'],['giorni','Giorni'],['settimane','Settimane'],['mesi','Mesi']].map(([v,t])=>`<button data-v="${v}" ${vista===v?'aria-current="page"':''}>${t}</button>`).join('')}</nav>`;
   document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>sposta(+b.dataset.k));
-  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{vista=b.dataset.v;try{localStorage.setItem('svine-vista',vista)}catch(e){}disegna();scrollTo(0,0)});
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{vista=b.dataset.v;salva();disegna();scrollTo(0,0)});
+  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{met=b.dataset.m;salva();disegna()});
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filtroG=+b.dataset.f;disegna()});
+  document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{ordine=b.dataset.o;disegna()});
+  document.querySelectorAll('li.go').forEach(li=>li.onclick=()=>{cur=li.dataset.g;vista='giorno';salva();disegna();scrollTo(0,0)});
 }
+function salva(){try{localStorage.setItem('svine-vista',vista);localStorage.setItem('svine-met',met)}catch(e){}}
 
 /* ---------- dati ---------- */
 function usa(docs){
@@ -263,7 +289,7 @@ function chiediPin(){
   const prova=async()=>{const v=$('#pin').value.trim();for(const id in PINH)if(await impronta(id,v)===PINH[id]){try{localStorage.setItem('svine-pin2','1')}catch(e){}return avvia()}$('#err').textContent='PIN non giusto';$('#pin').value='';$('#pin').focus()};
   $('#entra').onclick=prova;$('#pin').oninput=e=>{if(e.target.value.length===4)prova()};$('#pin').focus();
 }
-function avvia(){try{vista=localStorage.getItem('svine-vista')||'giorno'}catch(e){}disegna();carica()}
+function avvia(){try{vista=localStorage.getItem('svine-vista')||'giorno';met=localStorage.getItem('svine-met')||'clienti'}catch(e){}vista={settimana:'settimane',mese:'mesi'}[vista]||vista;if(!['giorno','giorni','settimane','mesi'].includes(vista))vista='giorno';disegna();carica()}
 let ok=false;try{ok=localStorage.getItem('svine-pin2')==='1'}catch(e){}
 ok||new URLSearchParams(location.search).get('dati')?avvia():chiediPin();
 </script>
